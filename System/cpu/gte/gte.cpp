@@ -20,13 +20,12 @@
 
 GTE::GTE() : unrTable(generateUnrTable())
 {
-
-    listener.listen<Event::Config::Gte>([&](auto)
-                                        { reload(); });
+    busToken = bus.listen<Event::Config::Gte>([&](auto)
+                                              { reload(); });
     reload();
 }
 
-GTE::~GTE() { listener.unlistenAll(); }
+GTE::~GTE() { bus.unlistenAll(busToken); }
 
 constexpr std::array<uint8_t, 0x101> GTE::generateUnrTable()
 {
@@ -444,14 +443,14 @@ void GTE::command(gte::Command &cmd)
 {
     if (logging)
     {
-        log.push_back({GTE_ENTRY::MODE::func, cmd.real_gte_command_number, 0});
+        log.push_back({GTE_ENTRY::MODE::func, cmd.cmd, 0});
     }
 
     flag.reg = 0;
-    this->sf = cmd.ShiftFraction();
+    this->sf = cmd.sf;
     this->lm = cmd.lm;
 
-    switch (cmd.real_gte_command_number)
+    switch (cmd.cmd)
     {
     case 0x01:
         rtps();
@@ -469,7 +468,7 @@ void GTE::command(gte::Command &cmd)
         intpl();
         break;
     case 0x12:
-        mvmva(std::bit_cast<int>(cmd.mvmva_multiply_matrix), std::bit_cast<int>(cmd.mvmva_multiply_vector), std::bit_cast<int>(cmd.mvmva_translation_vector));
+        mvmva(cmd.mvmvaMultiplyMatrix, cmd.mvmvaMultiplyVector, cmd.mvmvaTranslationVector);
         break;
     case 0x13:
         ncds();

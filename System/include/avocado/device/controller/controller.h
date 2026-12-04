@@ -40,6 +40,7 @@ namespace device
 
         class Controller
         {
+            int busToken;
             System *sys;
 
             DeviceSelected deviceSelected;

@@ -12,11 +12,9 @@
 
 #endif // TARGET_OS_IPHONE
 
-auto bus = std::make_shared<dexode::EventBus>();
-dexode::EventBus::Listener listener{bus};
+Dexode::EventBus bus;
 
 void toast(const std::string &message)
 {
-    bus->postpone(Event::Gui::Toast{message});
-    bus->process();
+	bus.notify(Event::Gui::Toast{message});
 }

@@ -75,8 +75,8 @@ namespace device
 
         Controller::Controller(System *sys) : sys(sys)
         {
-            listener.listen<Event::Config::Controller>([&](auto)
-                                                       { reload(); });
+            busToken = bus.listen<Event::Config::Controller>([&](auto)
+                                                             { reload(); });
 
             reload();
 
@@ -86,7 +86,7 @@ namespace device
             }
         }
 
-        Controller::~Controller() { listener.unlistenAll(); }
+        Controller::~Controller() { bus.unlistenAll(busToken); }
         void Controller::reload()
         {
             auto createDevice = [](int num) -> std::unique_ptr<peripherals::AbstractDevice>

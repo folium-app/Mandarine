@@ -222,8 +222,7 @@ namespace peripherals
             state = 0;
             command = Command::None;
 
-            listener.getBus()->postpone(Event::Controller::MemoryCardContentsChanged{port - 1});
-            listener.getBus()->process();
+            bus.notify(Event::Controller::MemoryCardContentsChanged{port - 1});
 
             return static_cast<uint8_t>(writeStatus);
 

@@ -16,76 +16,91 @@
 
 #endif // TARGET_OS_IPHONE
 
-#include <fmt/core.h>
-#include <miniz/miniz.h>
-
 #include <cstring>
 #include <sstream>
 
-namespace {
-uint32_t read_u32(const std::vector<uint8_t>& vec, size_t offset) {
-    if (offset + 4 > vec.size()) return 0;
+#include <fmt/core.h>
+#include <miniz/miniz.h>
 
-    uint32_t ret = 0;
-    ret |= vec[offset];
-    ret |= vec[offset + 1] << 8;
-    ret |= vec[offset + 2] << 16;
-    ret |= vec[offset + 3] << 24;
-    return ret;
-}
+namespace
+{
+    uint32_t read_u32(const std::vector<uint8_t> &vec, size_t offset)
+    {
+        if (offset + 4 > vec.size())
+            return 0;
 
-bool loadExe(System* sys, const std::vector<uint8_t>& _exe, PsfType type) {
-    if (_exe.empty()) return false;
-    assert(_exe.size() >= 0x800);
-
-    PsxExe exe;
-    memcpy(&exe, _exe.data(), sizeof(exe));
-
-    if (exe.t_size > _exe.size() - 0x800) {
-        fmt::print("Invalid exe t_size: {:08x}\n", exe.t_size);
-        return false;
+        uint32_t ret = 0;
+        ret |= vec[offset];
+        ret |= vec[offset + 1] << 8;
+        ret |= vec[offset + 2] << 16;
+        ret |= vec[offset + 3] << 24;
+        return ret;
     }
 
-    for (uint32_t i = 0; i < exe.t_size; i++) {
-        sys->write<uint8_t>(exe.t_addr + i, _exe[0x800 + i]);
+    bool loadExe(System *sys, const std::vector<uint8_t> &_exe, PsfType type)
+    {
+        if (_exe.empty())
+            return false;
+        assert(_exe.size() >= 0x800);
+
+        PsxExe exe;
+        memcpy(&exe, _exe.data(), sizeof(exe));
+
+        if (exe.t_size > _exe.size() - 0x800)
+        {
+            fmt::print("Invalid exe t_size: {:08x}\n", exe.t_size);
+            return false;
+        }
+
+        for (uint32_t i = 0; i < exe.t_size; i++)
+        {
+            sys->writeMemory8(exe.t_addr + i, _exe[0x800 + i]);
+        }
+
+        if (type == PsfType::Main || type == PsfType::MainLib)
+        {
+            for (int i = 0; i < 32; i++)
+                sys->cpu->setReg(i, 0);
+            sys->cpu->setPC(exe.pc0);
+            sys->cpu->setReg(28, exe.gp0);
+            sys->cpu->setReg(29, exe.s_addr);
+            if (sys->cpu->reg[29] == 0)
+                sys->cpu->reg[29] = 0x801ffff0;
+
+            sys->cpu->inBranchDelay = false;
+        }
+
+        return true;
     }
+} // namespace
 
-    if (type == PsfType::Main || type == PsfType::MainLib) {
-        for (int i = 0; i < 32; i++) sys->cpu->setReg(i, 0);
-        sys->cpu->setPC(exe.pc0);
-        sys->cpu->setReg(28, exe.gp0);
-        sys->cpu->setReg(29, exe.s_addr);
-        if (sys->cpu->reg[29] == 0) sys->cpu->reg[29] = 0x801ffff0;
-
-        sys->cpu->inBranchDelay = false;
-    }
-
-    return true;
-}
-}  // namespace
-
-bool loadPsf(System* sys, const std::string& path, PsfType type) {
+bool loadPsf(System *sys, const std::string &path, PsfType type)
+{
     fmt::print("Loading {}\n", path);
     std::string ext = getExtension(path);
     transform(ext.begin(), ext.end(), ext.begin(), tolower);
 
-    if (ext != "psf" && ext != "minipsf" && ext != "psflib") {
+    if (ext != "psf" && ext != "minipsf" && ext != "psflib")
+    {
         fmt::print("[PSF] .psf and .minipsf extensions are supported.\n");
         return false;
     }
 
     auto file = getFileContents(path);
-    if (file.empty()) {
+    if (file.empty())
+    {
         return false;
     }
 
-    if (file.size() < 16 || memcmp("PSF\x01", file.data(), 4) != 0) {
+    if (file.size() < 16 || memcmp("PSF\x01", file.data(), 4) != 0)
+    {
         fmt::print("[PSF] Invalid header\n");
         return false;
     }
 
     auto reservedArea = read_u32(file, 4);
-    if (reservedArea != 0) {
+    if (reservedArea != 0)
+    {
         fmt::print("[PSF] Reserved area != 0\n");
     }
     auto compressedSize = read_u32(file, 8);
@@ -101,9 +116,12 @@ bool loadPsf(System* sys, const std::string& path, PsfType type) {
 
     bool libsLoaded = false;
     auto tagOffset = 16 + compressedSize;
-    if (file.size() < tagOffset + 5 || memcmp("[TAG]", file.data() + tagOffset, 5) != 0) {
+    if (file.size() < tagOffset + 5 || memcmp("[TAG]", file.data() + tagOffset, 5) != 0)
+    {
         return true;
-    } else {
+    }
+    else
+    {
         std::string tags;
         tags.assign(file.begin() + tagOffset + 5, file.end());
 
@@ -111,8 +129,10 @@ bool loadPsf(System* sys, const std::string& path, PsfType type) {
         stream.str(tags);
 
         std::string line;
-        while (std::getline(stream, line)) {
-            if (line.rfind("_lib=", 0) == 0) {
+        while (std::getline(stream, line))
+        {
+            if (line.rfind("_lib=", 0) == 0)
+            {
                 std::string libFile = line.substr(line.find("=") + 1);
                 std::string libPath = getPath(path) + libFile;
 
@@ -120,7 +140,8 @@ bool loadPsf(System* sys, const std::string& path, PsfType type) {
                 libsLoaded = true;
                 continue;
             }
-            if (line.rfind("_lib", 0) == 0) {
+            if (line.rfind("_lib", 0) == 0)
+            {
                 std::string libFile = line.substr(line.find("=") + 1);
                 std::string libPath = getPath(path) + libFile;
 
@@ -128,10 +149,12 @@ bool loadPsf(System* sys, const std::string& path, PsfType type) {
                 libsLoaded = true;
                 continue;
             }
-            if (type != PsfType::Main) break;
+            if (type != PsfType::Main)
+                break;
 
             auto pos = line.find("=");
-            if (pos == std::string::npos) continue;
+            if (pos == std::string::npos)
+                continue;
 
             auto key = line.substr(0, pos);
             auto value = line.substr(pos + 1);
@@ -139,7 +162,8 @@ bool loadPsf(System* sys, const std::string& path, PsfType type) {
         }
     }
 
-    if (libsLoaded && (type == PsfType::Main || type == PsfType::SecondaryLib)) {
+    if (libsLoaded && (type == PsfType::Main || type == PsfType::SecondaryLib))
+    {
         loadExe(sys, exe, PsfType::SecondaryLib);
     }
 

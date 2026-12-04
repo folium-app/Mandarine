@@ -89,6 +89,7 @@ class GTE
     friend gui::debug::GTE;
 
     const std::array<uint8_t, 0x101> unrTable;
+    int busToken;
     bool widescreenHack;
     bool logging;
     bool sf; // Used for setMac and setIr functions
@@ -98,7 +99,7 @@ class GTE
     gte::Vector<int16_t> v[3];
     Reg32 rgbc;
     uint16_t otz = 0;
-    std::array<int16_t, 0x04> ir;
+    int16_t ir[4] = {0};
     gte::Vector<int16_t, int16_t, uint16_t> s[4];
     Reg32 rgb[3];
     uint32_t res1 = 0;    // prohibited

@@ -173,8 +173,7 @@ namespace peripherals
             // Do not send vibration events on continuous 0 values
             if (vibration != prevVibration || vibration != 0)
             {
-                listener.getBus()->postpone(Event::Controller::Vibration{port, vibration.small, vibration.big});
-                listener.getBus()->process();
+                bus.notify(Event::Controller::Vibration{port, vibration.small, vibration.big});
             }
             prevVibration = vibration;
             return left.y;

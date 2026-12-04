@@ -54,7 +54,7 @@ namespace peripherals
 
             bool operator==(const Vibration &r) { return small == r.small && big == r.big; }
             bool operator!=(const Vibration &r) { return !(*this == r); }
-            bool operator!=(const int r) { return static_cast<int>(small) != r || big != r; }
+            bool operator!=(const int r) { return small != static_cast<bool>(r) || big != static_cast<uint8_t>(r); }
         };
 
         uint8_t _handle(uint8_t byte); // Wrapper for handler for catching return value

@@ -37,13 +37,13 @@ namespace gpu
 {
     GPU::GPU(System *sys) : sys(sys)
     {
-        listener.listen<Event::Config::Graphics>([&](auto)
-                                                 { reload(); });
+        busToken = bus.listen<Event::Config::Graphics>([&](auto)
+                                                       { reload(); });
         reload();
         reset();
     }
 
-    GPU::~GPU() { listener.unlistenAll(); }
+    GPU::~GPU() { bus.unlistenAll(busToken); }
 
     void GPU::reload()
     {

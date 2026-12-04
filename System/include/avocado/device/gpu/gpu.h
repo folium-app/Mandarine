@@ -27,7 +27,7 @@
 
 struct System;
 class Render;
-class MetalRenderer;
+class OpenGL;
 
 namespace gpu
 {
@@ -39,11 +39,12 @@ namespace gpu
     {
         friend struct ::System;
         friend class ::Render;
-        friend class ::MetalRenderer;
+        friend class ::OpenGL;
 
         System *sys;
 
         int verbose;
+        int busToken;
 
         // Copy/Fill commands
         int startX = 0;
@@ -119,10 +120,9 @@ namespace gpu
         ivec2 clutCachePos{-1, -1};
         ColorDepth clutCacheColorDepth = ColorDepth::NONE;
 
-        std::vector<Vertex> vertices;
-
     private:
         // Hardware rendering
+        std::vector<Vertex> vertices;
 
         bool forceNtsc;
         bool softwareRendering;

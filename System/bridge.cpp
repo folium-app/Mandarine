@@ -8,7 +8,7 @@
 #include "avocado/bridge.h"
 #include "avocado/config.h"
 #include "avocado/system.h"
-#include "avocado/tools.h"
+#include "avocado/system_tools.h"
 #include "avocado/input/input_manager.h"
 #include "avocado/memory_card/card_formats.h"
 #include "avocado/sound/sound.h"
@@ -264,18 +264,18 @@ void mandarine::initialize_memory_cards(void) {
 
 void mandarine::initialize_system(void) {
     m_cntnr.controller.reset();
-    sound::close();
+    Sound::close();
     
     if (m_cntnr.system == nullptr) {
-        m_cntnr.system = tools::reset();
+        m_cntnr.system = system_tools::hardReset();
         m_cntnr.system->state = System::State::stop;
     } else {
-        m_cntnr.system->reset();
+        m_cntnr.system->softReset();
         m_cntnr.system->gpu->vram.fill(0);
         m_cntnr.system->state = System::State::stop;
     }
     
-    sound::init();
+    Sound::init();
     m_cntnr.controller = std::make_unique<GCInputManager>();
     InputManager::setInstance(m_cntnr.controller.get());
 }
@@ -287,7 +287,7 @@ void mandarine::destroy_system(void) {
 
 
 void mandarine::insert_disc(std::string path) {
-    tools::load(m_cntnr.system, path);
+    system_tools::loadFile(m_cntnr.system, path);
 }
 
 
@@ -338,8 +338,8 @@ void mandarine::stop(void) {
     if (m_cntnr.thread.joinable())
         m_cntnr.thread.join();
     
-    tools::handle_memory_card<true>(m_cntnr.system, 0, true);
-    tools::handle_memory_card<true>(m_cntnr.system, 1, true);
+    system_tools::saveMemoryCard(m_cntnr.system, 0, true);
+    system_tools::saveMemoryCard(m_cntnr.system, 1, true);
     
     mandarine::destroy_system();
 }
@@ -408,9 +408,9 @@ void mandarine::set_setting(mandarine::SETTING setting, bool value) {
         case SETTING::SOUND_ENABLED:
             config.options.sound.enabled = value;
             if (config.options.sound.enabled)
-                sound::play();
+                Sound::play();
             else
-                sound::stop();
+                Sound::stop();
             break;
         case SETTING::PRESERVE_STATE:
             config.options.emulator.preserveState = value;

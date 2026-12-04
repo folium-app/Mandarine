@@ -1,10 +1,10 @@
 #pragma once
 
-#include <dexode/EventBus.hpp>
+#include <eventbus/EventBus.h>
 
 #include <string>
 
-extern dexode::EventBus::Listener listener;
+extern Dexode::EventBus bus;
 
 namespace Event
 {

@@ -123,7 +123,7 @@ union PSXColor
                 c.k                               //
             );
         default:
-            return PSXColor(0, 0, 0, 0);
+            return PSXColor{};
         }
     }
 };

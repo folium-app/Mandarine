@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
-namespace adpcm {
-extern int16_t zigzagTables[7][29];
+namespace ADPCM
+{
+    extern int16_t zigzagTables[7][29];
 };

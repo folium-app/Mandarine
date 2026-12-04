@@ -3,36 +3,45 @@
 #include <array>
 #include <cstdint>
 
-namespace gte {
+namespace gte
+{
+    using Matrix = std::array<std::array<int16_t, 3>, 3>;
 
-    template <typename R, typename G = R, typename B = G, typename C = B>
-    struct Color {
-        R r;
-        G g;
-        B b;
-        C c;
+    template <typename X, typename Y = X, typename Z = X>
+    struct Vector
+    {
+        union
+        {
+            X x, r;
+        };
+
+        union
+        {
+            Y y, g;
+        };
+
+        union
+        {
+            Z z, b;
+        };
+
+        Vector() = default;
+        Vector(X x) : x(x), y(x), z(x) {}
+        Vector(X x, Y y, Z z) : x(x), y(y), z(z) {}
 
         template <class Archive>
-        void serialize(Archive& archive) {
-            archive(r, g, b, c);
+        void serialize(Archive &ar)
+        {
+            ar(x, y, z);
         }
     };
 
-    using Matrix = std::array<std::array<int16_t, 0x03>, 0x03>;
+    Vector<int16_t> toVector(int16_t ir[4]);
 
-    template <typename X, typename Y = X, typename Z = Y>
-    struct Vector {
-        X x, r;
-        Y y, g;
-        Z z, b;
-
-        template <class Archive>
-        void serialize(Archive& archive) {
-            archive(x, y, z);
-            archive(r, g, b);
-        }
+    struct Color
+    {
+        int32_t r = 0;
+        int32_t g = 0;
+        int32_t b = 0;
     };
-
-    Vector<int16_t> to_vector(std::array<int16_t, 0x04>& /* values */);
-
 }; // namespace gte
