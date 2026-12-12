@@ -128,6 +128,17 @@ public actor MandarineSystem {
     }
     
     public func initializePaths() {
+        if let url = Bundle.main.url(forResource: "bios", withExtension: "bin", subdirectory: "system_files/playstation") {
+            let to = URL.documentsDirectory.appending(component: "Mandarine").appending(component: "system_data").appending(component: "bios.bin")
+            if !fileManager.fileExists(atPath: to.path) {
+                do {
+                    try fileManager.copyItem(at: url, to: to)
+                } catch {
+                    print(#file, #function, #line, error, error.localizedDescription)
+                }
+            }
+        }
+        
         mandarine.initialize_paths()
     }
     
