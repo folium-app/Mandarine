@@ -265,7 +265,9 @@ INLINE void System::writeMemory(uint32_t address, T data)
 
     if (in_range<RAM_BASE, RAM_SIZE_8MB>(addr))
     {
-        return write_fast<T>(ram.data(), (addr - RAM_BASE) & (ram.size() - 1), data);
+        const uint32_t offset = (addr - RAM_BASE) & (ram.size() - 1);
+        cpu->codeCache.invalidate(offset);
+        return write_fast<T>(ram.data(), offset, data);
     }
     if (in_range<EXPANSION_BASE, EXPANSION_SIZE>(addr))
     {
@@ -446,6 +448,7 @@ void System::emulateFrame()
     ioLogList.clear();
 #endif
     cpu->gte.log.clear();
+    cpu->pgxp.newFrame();
 
     if (GpuDrawList::currentFrame == 0)
     {
@@ -560,6 +563,7 @@ void System::softReset()
     //    cpu->reset();
     cpu->setPC(0xBFC00000);
     cpu->inBranchDelay = false;
+    cpu->pgxp.reset();
     state = State::run;
 }
 
@@ -617,6 +621,7 @@ bool System::loadBios(const std::string &path)
     }
 
     std::copy(_bios.begin(), _bios.end(), bios.begin());
+    cpu->codeCache.flush();
     this->biosPath = path;
     state = State::run;
     biosLoaded = true;

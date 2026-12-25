@@ -11,6 +11,7 @@
 #include "avocado/system_tools.h"
 #include "avocado/input/input_manager.h"
 #include "avocado/memory_card/card_formats.h"
+#include "avocado/renderer/metal/metal_renderer.h"
 #include "avocado/sound/sound.h"
 
 #import "Mandarine-Swift.h"
@@ -304,16 +305,20 @@ bool mandarine::is_running(bool change, bool set_running) {
 }
 
 
-void mandarine::start(void) {
+void mandarine::start(void* view) {
+    auto renderer{ std::make_unique<MetalRenderer>(view) };
+    
     m_cntnr.system->state = System::State::run;
-    m_cntnr.thread = std::jthread([&](std::stop_token token) {
+    m_cntnr.thread = std::jthread([&, renderer = std::move(renderer)](std::stop_token token) {
         using namespace std::chrono;
         
         while (!token.stop_requested()) {
+            
             switch (m_cntnr.system->state) {
                 case System::State::halted:
                 case System::State::stop:
                 case System::State::pause:
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
                     break;
                 case System::State::run:
                     m_cntnr.system->gpu->clear();
@@ -321,10 +326,12 @@ void mandarine::start(void) {
                     
                     m_cntnr.system->emulateFrame();
                     
-                    if (m_cntnr.system->gpu->gp1_08.colorDepth == gpu::GP1_08::ColorDepth::bit24)
-                        mandarine::callback_24bit(mandarine::context, m_cntnr.system->gpu->vram.data());
-                    else
-                        mandarine::callback_15bit(mandarine::context, m_cntnr.system->gpu->vram.data());
+                    renderer->render(m_cntnr.system->gpu.get());
+                    
+                    // if (m_cntnr.system->gpu->gp1_08.colorDepth == gpu::GP1_08::ColorDepth::bit24)
+                    //     mandarine::callback_24bit(mandarine::context, m_cntnr.system->gpu->vram.data());
+                    // else
+                    //     mandarine::callback_15bit(mandarine::context, m_cntnr.system->gpu->vram.data());
                     
                     limitFramerate(true, m_cntnr.system->gpu->isNtsc());
                     break;
@@ -388,22 +395,27 @@ void mandarine::set_context(void* context) {
     mandarine::context = context;
 }
 
-void mandarine::set_setting(mandarine::SETTING setting, bool value) {
+void mandarine::set_bool_setting(mandarine::SETTING setting, bool value) {
     switch (setting) {
         case SETTING::WIDESCREEN:
             config.options.graphics.widescreen = value;
+            bus.notify(Event::Config::Gte{});
             break;
         case SETTING::FORCE_WIDESCREEN:
             config.options.graphics.forceWidescreen = value;
+            bus.notify(Event::Config::Gte{});
             break;
         case SETTING::VSYNC:
             config.options.graphics.vsync = value;
+            bus.notify(Event::Config::Graphics{});
             break;
         case SETTING::FORCE_NTSC:
             config.options.graphics.forceNtsc = value;
+            bus.notify(Event::Config::Graphics{});
             break;
         case SETTING::NATIVE_TEXTURE_FORMAT:
             config.options.graphics.nativeTextureFormat = value;
+            bus.notify(Event::Config::Graphics{});
             break;
         case SETTING::SOUND_ENABLED:
             config.options.sound.enabled = value;
@@ -411,6 +423,9 @@ void mandarine::set_setting(mandarine::SETTING setting, bool value) {
                 Sound::play();
             else
                 Sound::stop();
+            break;
+        case SETTING::CACHED_INTERPRETER:
+            config.options.system.cachedInterpreter = value;
             break;
         case SETTING::PRESERVE_STATE:
             config.options.emulator.preserveState = value;
@@ -453,6 +468,49 @@ void mandarine::set_setting(mandarine::SETTING setting, bool value) {
             break;
         case SETTING::LOG_SYSTEM:
             config.debug.log.system = value;
+            break;
+            
+        case SETTING::PGXP_ENABLED:
+            config.options.graphics.pgxp.enabled = value;
+            bus.notify(Event::Config::Graphics{});
+            break;
+        case SETTING::PGXP_TEXTURE_CORRECTION:
+            config.options.graphics.pgxp.textureCorrection = value;
+            bus.notify(Event::Config::Graphics{});
+            break;
+        case SETTING::PGXP_COLOR_CORRECTION:
+            config.options.graphics.pgxp.colorCorrection = value;
+            bus.notify(Event::Config::Graphics{});
+            break;
+        case SETTING::PGXP_CULLING_CORRECTION:
+            config.options.graphics.pgxp.cullingCorrection = value;
+            bus.notify(Event::Config::Graphics{});
+            break;
+        case SETTING::PGXP_PRESERVE_PROJECTiON:
+            config.options.graphics.pgxp.preserveProjection = value;
+            bus.notify(Event::Config::Graphics{});
+            break;
+        case SETTING::PGXP_CPU_MODE:
+            config.options.graphics.pgxp.cpuMode = value;
+            bus.notify(Event::Config::Graphics{});
+            break;
+        case SETTING::PGXP_VERTEX_CACHE:
+            config.options.graphics.pgxp.vertexCache = value;
+            bus.notify(Event::Config::Graphics{});
+            break;
+        default:
+            break;
+    }
+}
+
+void mandarine::set_int_setting(mandarine::SETTING setting, int value) {
+    switch (setting) {
+        case SETTING::RESOLUTION:
+            config.options.graphics.resolution.height = 480 * (value + 1);
+            config.options.graphics.resolution.width = 640 * (value + 1);
+            bus.notify(Event::Config::Graphics{});
+            break;
+        default:
             break;
     }
 }

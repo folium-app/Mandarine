@@ -80,6 +80,14 @@ namespace gpu
         clutCachePos = ivec2(-1, -1);
     }
 
+    bool GPU::isPgxpActive() const { return sys != nullptr && sys->cpu->pgxp.isActive(); }
+
+    pgxp::Value GPU::preciseVertex(int argument) const
+    {
+        const uint32_t word = arguments[argument];
+        return sys->cpu->pgxp.resolveVertex(word, pgxp::PGXP::validate(preciseArguments[argument], word));
+    }
+
     void GPU::drawTriangle(const primitive::Triangle &triangle)
     {
         if (hardwareRendering)
@@ -101,7 +109,7 @@ namespace gpu
             {
                 auto &v = triangle.v[i];
                 vertices.push_back({
-                    {static_cast<float>(v.pos.x), static_cast<float>(v.pos.y)},
+                    {v.pos.x + v.correction.x, v.pos.y + v.correction.y},
                     {v.color.r, v.color.g, v.color.b},
                     {v.uv.x, v.uv.y},
                     triangle.bits,
@@ -110,6 +118,7 @@ namespace gpu
                     flags,
                     gp0_e2,
                     gp0_e6,
+                    v.w,
                 });
             }
         }
@@ -124,7 +133,7 @@ namespace gpu
     {
         if (hardwareRendering)
         {
-            vec2 p[2]{line.pos[0], line.pos[1]};
+            vec2 p[2]{vec2(line.pos[0]) + line.correction[0], vec2(line.pos[1]) + line.correction[1]};
             auto c = line.color;
             int flags = 0;
 
@@ -308,8 +317,23 @@ namespace gpu
         primitive::Triangle::Vertex v[4];
         TextureInfo tex;
 
+        const bool usePgxp = isPgxpActive();
+        bool perspective = usePgxp && sys->cpu->pgxp.useTextureCorrection();
+        bool isPrecise = false;
+        float maxDepth = 0.f;
+
         for (int i = 0; i < arg.getVertexCount(); i++)
         {
+            if (usePgxp)
+            {
+                const pgxp::Value precise = preciseVertex(ptr);
+                v[i].correction = vec2(precise.dx, precise.dy);
+                v[i].w = precise.z;
+                isPrecise = isPrecise || precise.tracked();
+                maxDepth = std::max(maxDepth, precise.z);
+                perspective = perspective && precise.has(pgxp::Value::Z);
+            }
+
             v[i].pos.x = drawingOffsetX + extend_sign<11>(arguments[ptr] & 0xffff);
             v[i].pos.y = drawingOffsetY + extend_sign<11>((arguments[ptr++] & 0xffff0000) >> 16);
 
@@ -331,6 +355,11 @@ namespace gpu
                 v[i + 1].color.raw = arguments[ptr++] & 0xffffff;
         }
 
+        // Perspective correction needs to know the depth of every vertex.
+        // It's scaled to 0-1 range as only proportions matter
+        for (int i = 0; i < arg.getVertexCount(); i++)
+            v[i].w = perspective ? v[i].w / maxDepth : 1.f;
+
         primitive::Triangle triangle;
 
         for (int i : {0, 1, 2})
@@ -341,6 +370,8 @@ namespace gpu
         triangle.transparency = gp0_e1.semiTransparency;
         triangle.isRawTexture = arg.isRawTexture;
         triangle.gouraudShading = arg.gouraudShading;
+        triangle.isPrecise = isPrecise;
+        triangle.perspectiveColor = isPrecise && sys->cpu->pgxp.useColorCorrection();
 
         if (arg.isTextureMapped)
         {
@@ -388,6 +419,14 @@ namespace gpu
         line.isSemiTransparent = arg.semiTransparency;
         line.gouraudShading = arg.gouraudShading;
 
+        const bool usePgxp = isPgxpActive();
+        if (usePgxp)
+        {
+            const pgxp::Value precise = preciseVertex(ptr);
+            line.correction[0] = vec2(precise.dx, precise.dy);
+            line.isPrecise = precise.tracked();
+        }
+
         line.pos[0].x = drawingOffsetX + extend_sign<11>(arguments[ptr] & 0xffff);
         line.pos[0].y = drawingOffsetY + extend_sign<11>((arguments[ptr++] & 0xffff0000) >> 16);
         line.color[0].raw = (arguments[0] & 0xffffff);
@@ -399,6 +438,13 @@ namespace gpu
         else
         {
             line.color[1] = line.color[0];
+        }
+
+        if (usePgxp)
+        {
+            const pgxp::Value precise = preciseVertex(ptr);
+            line.correction[1] = vec2(precise.dx, precise.dy);
+            line.isPrecise = line.isPrecise || precise.tracked();
         }
 
         line.pos[1].x = drawingOffsetX + extend_sign<11>((arguments[ptr] & 0xffff));
@@ -416,10 +462,12 @@ namespace gpu
         if (!arg.gouraudShading)
         {
             arguments[1] = arguments[2]; // Pos
+            preciseArguments[1] = preciseArguments[2];
         }
         else
         {
             arguments[1] = arguments[3]; // Pos
+            preciseArguments[1] = preciseArguments[3];
             arguments[0] = arguments[2]; // Color
         }
         currentArgument = 2;
@@ -832,6 +880,11 @@ namespace gpu
             {
                 cmd = Command::None;
                 return;
+            }
+
+            if (cmd == Command::Polygon || cmd == Command::Line)
+            {
+                preciseArguments[currentArgument] = isPgxpActive() ? sys->cpu->pgxp.takeGp0(data) : pgxp::Value();
             }
 
             arguments[currentArgument++] = data;

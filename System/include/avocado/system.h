@@ -88,7 +88,7 @@ struct System
         stop,   // after reset
         pause,  // if debugger attach
         run     // normal state
-    } state{State::stop};
+    };
 
     static const int BIOS_BASE = 0x1fc00000;
     static const int RAM_BASE = 0x00000000;
@@ -102,7 +102,7 @@ struct System
     static const int SCRATCHPAD_SIZE = 1024;
     static const int EXPANSION_SIZE = 1 * 1024 * 1024;
     static const int IO_SIZE = 0x2000;
-    // State state = State::stop;
+    State state = State::stop;
 
     std::array<uint8_t, BIOS_SIZE> bios;
     std::vector<uint8_t> ram;

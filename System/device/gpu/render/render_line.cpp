@@ -17,6 +17,7 @@
 #endif // TARGET_OS_IPHONE
 
 #include <algorithm>
+#include <cmath>
 
 #undef VRAM
 #define VRAM ((uint16_t (*)[gpu::VRAM_WIDTH])gpu->vram.data())
@@ -111,6 +112,40 @@ void Render::drawLine(gpu::GPU *gpu, const primitive::Line &line)
 
         VRAM[y][x] = c.raw;
     };
+
+    if (line.isPrecise)
+    {
+        // PGXP - same as below, but endpoints are placed with a subpixel precision
+        vec2 a = vec2(line.pos[0]) + line.correction[0];
+        vec2 b = vec2(line.pos[1]) + line.correction[1];
+        const bool isSteep = std::abs(a.x - b.x) < std::abs(a.y - b.y);
+        if (isSteep)
+        {
+            std::swap(a.x, a.y);
+            std::swap(b.x, b.y);
+        }
+        c0 = line.color[0];
+        c1 = line.color[1];
+        if (a.x > b.x)
+        {
+            std::swap(a, b);
+            std::swap(c0, c1);
+        }
+
+        const float lineLength = b.x - a.x;
+        const int last = static_cast<int>(std::floor(b.x));
+        for (int major = static_cast<int>(std::floor(a.x)); major <= last; major++)
+        {
+            // Position of the pixel center on the line
+            const float progress = lineLength > 0.f ? std::clamp((major + 0.5f - a.x) / lineLength, 0.f, 1.f) : 0.f;
+            const int minor = static_cast<int>(std::floor(a.y + (b.y - a.y) * progress));
+            const ivec2 p = isSteep ? ivec2(minor, major) : ivec2(major, minor);
+
+            if (gpu->insideDrawingArea(p.x, p.y))
+                putPixel(p.x, p.y, line.gouraudShading ? c0 * (1.f - progress) + c1 * progress : c0);
+        }
+        return;
+    }
 
     for (int x = x0; x <= x1; x++)
     {

@@ -100,4 +100,5 @@ namespace instructions
     void op_breakpoint(CPU *cpu, Opcode i);
 
     extern std::array<PrimaryInstruction, 64> OpcodeTable;
+    extern std::array<PrimaryInstruction, 64> SpecialTable;
 } // namespace instructions

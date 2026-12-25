@@ -10,6 +10,7 @@
 #include "avocado/device/gpu/primitive.h"
 #include "avocado/device/gpu/psx_color.h"
 #include "avocado/device/gpu/registers.h"
+#include "avocado/pgxp/pgxp.h"
 
 #else
 
@@ -17,6 +18,7 @@
 #include "device/gpu/primitive.h"
 #include "device/gpu/psx_color.h"
 #include "device/gpu/registers.h"
+#include "pgxp/pgxp.h"
 
 #endif // TARGET_OS_IPHONE
 
@@ -28,6 +30,7 @@
 struct System;
 class Render;
 class OpenGL;
+class MetalRenderer;
 
 namespace gpu
 {
@@ -40,6 +43,7 @@ namespace gpu
         friend struct ::System;
         friend class ::Render;
         friend class ::OpenGL;
+        friend class ::MetalRenderer;
 
         System *sys;
 
@@ -62,6 +66,7 @@ namespace gpu
         std::array<uint32_t, MAX_ARGS> arguments{}; // TODO: MAX_ARGS + 1 ?
         int currentArgument = 0;
         int argumentCount = 0;
+        std::array<pgxp::Value, MAX_ARGS> preciseArguments; // PGXP values of arguments, not serialized
 
         // Timing
         int gpuLine = 0;
@@ -138,6 +143,8 @@ namespace gpu
         void cmdVramToCpu();
         void cmdVramToVram();
 
+        bool isPgxpActive() const;
+        pgxp::Value preciseVertex(int argument) const;
         void drawTriangle(const primitive::Triangle &triangle);
         void drawLine(const primitive::Line &line);
         void drawRectangle(const primitive::Rect &rect);

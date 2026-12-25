@@ -13,15 +13,18 @@
 #else
 
 #include "config.h"
+#include "database.h"
+#include "identifier.h"
 #include "system.h"
 #include "state/state.h"
 #include "disc/load.h"
 #include "utils/file.h"
 
+#include <discord_rpc.h>
+
 #endif // TARGET_OS_IPHONE
 
 #include <chrono>
-#include <deque>
 #include <sstream>
 
 #include <cereal/archives/binary.hpp>
@@ -87,6 +90,7 @@ namespace state
             ar(discPath);
 
             ar(*sys);
+            sys->cpu->codeCache.onStateLoaded();
 
             if (!biosPath.empty() && biosPath != sys->biosPath)
             {

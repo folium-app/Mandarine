@@ -147,6 +147,7 @@ namespace device::dma
 
         virtual uint32_t readDevice();
         virtual void writeDevice(uint32_t data);
+        void writeDeviceFromRam(uint32_t address);
         virtual void maskControl();
 
         virtual void burstTransfer();

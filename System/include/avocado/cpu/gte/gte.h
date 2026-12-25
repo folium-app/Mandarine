@@ -30,6 +30,11 @@ namespace gui::debug
     class GTE;
 }
 
+namespace pgxp
+{
+    class PGXP;
+}
+
 class GTE
 {
     union Flag
@@ -151,6 +156,7 @@ class GTE
     void setOtz(int64_t value);
     void pushScreenXY(int32_t x, int32_t y);
     void pushScreenZ(int32_t z);
+    void pushPreciseVertex(int n, int64_t mac3);
     void pushColor();
     void pushColor(uint32_t r, uint32_t g, uint32_t b);
 
@@ -196,6 +202,8 @@ public:
         uint32_t data;
     };
     std::vector<GTE_ENTRY> log;
+
+    pgxp::PGXP *pgxp = nullptr; // Set by the CPU
 
     GTE();
     ~GTE();

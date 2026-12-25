@@ -91,6 +91,16 @@ namespace device::dma
         }
     }
 
+    void DMAChannel::writeDeviceFromRam(uint32_t address)
+    {
+        const uint32_t data = sys->readMemory32(address);
+        if (channel == Channel::GPU && sys->cpu->pgxp.isActive())
+        {
+            sys->cpu->pgxp.stageGp0(sys->cpu->pgxp.load(address, data));
+        }
+        writeDevice(data);
+    }
+
     void DMAChannel::maskControl() { control._reg &= ~CHCR::MASK; }
 
     // Sync 0 - no cpu execution in between
@@ -119,7 +129,7 @@ namespace device::dma
         {
             for (size_t i = 0; i < wordCount; i++, addr += control.step())
             {
-                writeDevice(sys->readMemory32(addr));
+                writeDeviceFromRam(addr);
             }
         }
 
@@ -157,7 +167,7 @@ namespace device::dma
         {
             for (int i = 0; i < count.syncMode1.blockSize; i++, addr += control.step())
             {
-                writeDevice(sys->readMemory32(addr));
+                writeDeviceFromRam(addr);
             }
         }
         // TODO: Need proper Chopping implementation for SPU READ to work
@@ -202,7 +212,7 @@ namespace device::dma
             addr += control.step();
             for (int i = 0; i < commandCount; i++, addr += control.step())
             {
-                writeDevice(sys->readMemory32(addr));
+                writeDeviceFromRam(addr);
             }
 
             addr = nextAddr;

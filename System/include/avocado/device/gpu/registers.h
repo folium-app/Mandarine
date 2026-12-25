@@ -307,6 +307,7 @@ namespace gpu
         int flags;
         GP0_E2 textureWindow;
         GP0_E6 maskSettings;
+        float w = 1.f; // Perspective correction, relative depth of the vertex. 1 - affine
 
         /**
          * 0b76543210

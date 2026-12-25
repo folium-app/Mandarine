@@ -33,7 +33,7 @@ void Expansion2::write(uint32_t address, uint8_t data)
 {
     if (address == 0x22)
     { // DUART Command
-        // Ignore (Enable Tx/Rx, reset/flush commands)
+      // Ignore (Enable Tx/Rx, reset/flush commands)
     }
     else if (address == 0x23)
     { // DUART Tx
@@ -44,7 +44,7 @@ void Expansion2::write(uint32_t address, uint8_t data)
     }
     else if (address == 0x24)
     { // DUART Aux Control
-        // Ignore (baud rate, int flags)
+      // Ignore (baud rate, int flags)
     }
     else if (address == 0x41)
     {

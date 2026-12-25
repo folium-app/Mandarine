@@ -5,12 +5,16 @@
 #if TARGET_OS_IPHONE
 
 #include "avocado/cpu/gte/gte.h"
+#include "avocado/pgxp/pgxp.h"
 
 #else
 
 #include "cpu/gte/gte.h"
+#include "pgxp/pgxp.h"
 
 #endif // TARGET_OS_IPHONE
+
+#include <algorithm>
 
 using gte::Matrix;
 using gte::toVector;
@@ -133,6 +137,9 @@ void GTE::setOtz(int64_t value) { otz = clip(value >> 12, 0xffff, 0x0000, Flag::
 void GTE::nclip()
 {
     setMac<0>((int64_t)s[0].x * s[1].y + s[1].x * s[2].y + s[2].x * s[0].y - s[0].x * s[2].y - s[1].x * s[0].y - s[2].x * s[1].y);
+
+    if (pgxp && pgxp->isActive())
+        mac[0] = (int32_t)pgxp->correctNclip(mac[0], read(12), read(13), read(14));
 }
 
 void GTE::multiplyVectors(Vector<int16_t> v1, Vector<int16_t> v2, Vector<int16_t> tr)
@@ -409,6 +416,34 @@ void GTE::pushColor(uint32_t r, uint32_t g, uint32_t b)
 }
 
 /**
+ * Repeats the projection from RTPS without rounding the result to whole pixels
+ */
+void GTE::pushPreciseVertex(int n, int64_t mac3)
+{
+    double x = ir[1];
+    double y = ir[2];
+    double z = s[3].z;
+
+    if (pgxp->preserveProjection() && sf)
+    {
+        // Undo truncation of the transformed vertex
+        auto row = [&](int i, int32_t tr)
+        { return tr + ((int64_t)rotation[i][0] * v[n].x + (int64_t)rotation[i][1] * v[n].y + (int64_t)rotation[i][2] * v[n].z) / 4096.0; };
+        x = row(0, translation.x);
+        y = row(1, translation.y);
+        z = std::min(mac3 / 4096.0, 65535.0);
+    }
+    if (widescreenHack)
+        x = x * 3 / 4;
+
+    // h/z is limited to 2 by the hardware
+    z = std::max({z, h / 2.0, 1.0});
+
+    const double scale = h / z;
+    pgxp->pushVertex(((uint16_t)s[2].y << 16) | (uint16_t)s[2].x, x * scale + of[0] / 65536.0, y * scale + of[1] / 65536.0, z);
+}
+
+/**
  * Rotate, translate and perspective transformation
  *
  * Multiplicate vector (V) with rotation matrix (R),
@@ -428,6 +463,8 @@ void GTE::rtps(int n, bool setMAC0)
     int32_t x = setMac<0>(h_s3z * ir1 + of[0]) >> 16;
     int32_t y = setMac<0>(h_s3z * ir[2] + of[1]) >> 16;
     pushScreenXY(x, y);
+    if (pgxp && pgxp->isActive())
+        pushPreciseVertex(n, mac3);
 
     if (setMAC0)
     {

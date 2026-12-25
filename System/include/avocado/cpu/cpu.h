@@ -6,16 +6,20 @@
 
 #if TARGET_OS_IPHONE
 
+#include "avocado/cpu/code_cache.h"
 #include "avocado/cpu/cop0.h"
 #include "avocado/cpu/opcode.h"
 #include "avocado/cpu/gte/gte.h"
+#include "avocado/pgxp/pgxp.h"
 #include "avocado/utils/macros.h"
 
 #else
 
+#include "cpu/code_cache.h"
 #include "cpu/cop0.h"
 #include "cpu/opcode.h"
 #include "cpu/gte/gte.h"
+#include "pgxp/pgxp.h"
 #include "utils/macros.h"
 
 #endif // TARGET_OS_IPHONE
@@ -104,16 +108,29 @@ namespace mips
         uint32_t hi, lo;
         COP0 cop0;
         GTE gte;
+        pgxp::PGXP pgxp;
         System *sys;
 
         bool icacheEnabled;
         CacheLine icache[1024];
+        CodeCache codeCache; // Used instead of the icache by the cached interpreter
 
         bool breakpointsEnabled = false;
 
         CPU(System *sys);
         void checkForInterrupts();
-        INLINE void moveLoadDelaySlots();
+        INLINE void moveLoadDelaySlots()
+        {
+            reg[slots[0].reg] = slots[0].data;
+            if (unlikely(pgxp.isActive()))
+            {
+                if (slots[0].reg != DUMMY_REG)
+                    pgxp.commitLoad(slots[0].reg);
+                pgxp.advanceLoads();
+            }
+            slots[0] = slots[1];
+            slots[1].reg = DUMMY_REG; // invalidate
+        }
         INLINE void loadDelaySlot(uint32_t r, uint32_t data)
         {
             if (r == 0)
@@ -124,6 +141,9 @@ namespace mips
             }
 
             slots[1] = {r, data};
+
+            if (unlikely(pgxp.isActive()))
+                pgxp.invalidateLoad();
         }
         INLINE void setReg(uint32_t r, uint32_t data)
         {
@@ -136,7 +156,47 @@ namespace mips
             {
                 slots[0].reg = DUMMY_REG;
             }
+
+            if (unlikely(pgxp.isActive()))
+                pgxp.invalidateReg(r);
         }
+
+        /**
+         * Same as setReg and loadDelaySlot, but they also set the PGXP value of the register.
+         * value - function returning pgxp::Value, called only if PGXP is active (and before the register is changed)
+         */
+        template <typename F>
+        INLINE void setReg(uint32_t r, uint32_t data, F &&value)
+        {
+            if (likely(!pgxp.isActive()))
+                setReg(r, data);
+            else
+                setRegPrecise(r, data, value);
+        }
+        // Not inlined to keep instructions small and fast when PGXP is disabled
+        template <typename F>
+        NOINLINE void setRegPrecise(uint32_t r, uint32_t data, F value)
+        {
+            const pgxp::Value v = value();
+            setReg(r, data);
+            if (r != 0)
+                pgxp.setReg(r, data, v);
+        }
+        template <typename F>
+        INLINE void loadDelaySlot(uint32_t r, uint32_t data, F &&value)
+        {
+            loadDelaySlot(r, data);
+            if (unlikely(pgxp.isActive()))
+                setLoadPrecise(r, data, value);
+        }
+        template <typename F>
+        NOINLINE void setLoadPrecise(uint32_t r, uint32_t data, F value)
+        {
+            if (r != 0)
+                pgxp.setLoad(data, value());
+        }
+        // PGXP value of the register
+        INLINE pgxp::Value precise(uint32_t r) const { return pgxp.getReg(r, reg[r]); }
         INLINE void jump(uint32_t address)
         {
             nextPC = address;
@@ -154,7 +214,18 @@ namespace mips
         INLINE uint32_t fetchInstruction(uint32_t address);
         bool executeInstructions(int count);
 
+        // Cached interpreter
+        bool executeCached(int count);
+        template <bool usePgxp>
+        int runCached(int count);
+        bool stepCached();
+        INLINE bool isInterruptPending() const
+        {
+            return (cop0.cause.interruptPending & cop0.status.interruptMask) && cop0.status.interruptEnable;
+        }
+
         void busError();
+        bool handlingException = false; // Bus errors are ignored while exception() looks at the faulting instruction
 
         struct Breakpoint
         {

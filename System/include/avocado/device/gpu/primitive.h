@@ -44,6 +44,8 @@ namespace primitive
     {
         ivec2 pos[2];
         RGB color[2];
+        vec2 correction[2] = {{0.f, 0.f}, {0.f, 0.f}}; // PGXP, see Triangle::Vertex
+        bool isPrecise = false;                        // Any correction is known
 
         // Flags
         bool isSemiTransparent;
@@ -57,6 +59,10 @@ namespace primitive
             ivec2 pos;
             RGB color; // Valid if bits == 0 or !isRawTexture
             ivec2 uv;  // Valid if bits != 0
+
+            // PGXP
+            vec2 correction = {0.f, 0.f}; // Add to the pos to get the precise position
+            float w = 1.f;                // Relative depth, 1 - affine
         };
         Vertex v[3];
 
@@ -66,6 +72,8 @@ namespace primitive
         bool isSemiTransparent = false;
         bool isRawTexture = false;
         bool gouraudShading = false;
+        bool isPrecise = false;        // PGXP values are known for at least one of the vertices
+        bool perspectiveColor = false; // Use perspective correction (if there is any) also for the gouraud shading
 
         // Texture, valid if bits != 0
         ivec2 texpage; // Texture page position in VRAM

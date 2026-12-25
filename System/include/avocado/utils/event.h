@@ -16,6 +16,9 @@ namespace Event
         struct Gte
         {
         };
+        struct Cpu
+        {
+        };
         struct Controller
         {
         };

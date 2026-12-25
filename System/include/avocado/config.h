@@ -77,7 +77,7 @@ struct avocado_config_t
     {
         struct
         {
-            RenderingMode renderingMode = RenderingMode::software;
+            RenderingMode renderingMode = RenderingMode::hardware;
             bool widescreen = false;
             bool forceWidescreen = false;
             struct
@@ -88,6 +88,16 @@ struct avocado_config_t
             bool vsync = false;
             bool forceNtsc = false;
             bool nativeTextureFormat = true;
+            struct
+            {
+                bool enabled = false;
+                bool textureCorrection = true;
+                bool colorCorrection = false;
+                bool cullingCorrection = true;
+                bool preserveProjection = false;
+                bool cpuMode = false;
+                bool vertexCache = false;
+            } pgxp;
         } graphics;
 
         struct
@@ -104,6 +114,7 @@ struct avocado_config_t
         struct
         {
             bool ram8mb = false;
+            bool cachedInterpreter = false;
         } system;
 
     } options;
@@ -138,6 +149,16 @@ struct avocado_config_t
     {
         std::string lastPath = "";
     } gui;
+
+    struct
+    {
+        std::string username;
+        std::string token;
+        bool enabled = true;
+        bool hardcore = true;
+        bool encore = false;
+        bool unofficial = false;
+    } retroAchievements;
 
     // Methods
     bool isEmulatorConfigured() const { return !bios.empty(); }

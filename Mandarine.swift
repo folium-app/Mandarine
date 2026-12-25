@@ -5,6 +5,7 @@
 //  Created by Jarrod Norwell on 13/6/2026.
 //
 
+import MetalKit
 import UIKit
 
 public enum MandarineButton : UInt32, Codable {
@@ -188,8 +189,8 @@ public actor MandarineSystem {
         }
     }
     
-    public func start() {
-        mandarine.start()
+    public func start(_ metalView: MTKView) {
+        mandarine.start(Unmanaged.passRetained(metalView).toOpaque())
     }
     
     public func stop() {
@@ -240,10 +241,12 @@ public actor MandarineSystem {
     }
     
     
-    public func setSetting<T>(setting: mandarine.SETTING, value: T) {
+    public func setSetting<T>(setting: mandarine.SETTING, value: T, index: Int32 = 0) {
         switch value {
-        case let boolSetting as Bool:
-            mandarine.set_setting(setting, boolSetting)
+        case let boolValue as Bool:
+            mandarine.set_bool_setting(setting, boolValue)
+        case let intValue as Int:
+            mandarine.set_int_setting(setting, Int32(intValue))
         default:
             break
         }

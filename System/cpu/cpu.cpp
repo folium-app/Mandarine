@@ -20,10 +20,12 @@
 
 namespace mips
 {
-    CPU::CPU(System *sys) : sys(sys)
+    CPU::CPU(System *sys) : pgxp(sys), sys(sys), codeCache(sys)
     {
+        gte.pgxp = &pgxp;
         setPC(0xBFC00000);
         inBranchDelay = false;
+        branchTaken = false;
         icacheEnabled = false;
         for (auto &r : reg)
             r = 0;
@@ -34,13 +36,6 @@ namespace mips
             slot = {DUMMY_REG, 0};
         for (auto &line : icache)
             line = {0, 0};
-    }
-
-    INLINE void CPU::moveLoadDelaySlots()
-    {
-        reg[slots[0].reg] = slots[0].data;
-        slots[0] = slots[1];
-        slots[1].reg = DUMMY_REG; // invalidate
     }
 
     void CPU::saveStateForException()
@@ -110,6 +105,9 @@ namespace mips
 
     bool CPU::executeInstructions(int count)
     {
+        if (codeCache.isActive())
+            return executeCached(count);
+
         for (int i = 0; i < count; i++)
         {
 #ifdef ENABLE_BIOS_HOOKS
@@ -141,12 +139,18 @@ namespace mips
 
     void CPU::checkForInterrupts()
     {
-        if ((cop0.cause.interruptPending & cop0.status.interruptMask) && cop0.status.interruptEnable)
+        if (isInterruptPending())
         {
             instructions::exception(this, COP0::CAUSE::Exception::interrupt);
         }
     }
 
-    void CPU::busError() { instructions::exception(this, COP0::CAUSE::Exception::busErrorData); }
+    void CPU::busError()
+    {
+        // Jump to an unmapped address, don't try to read it over and over again
+        if (handlingException)
+            return;
+        instructions::exception(this, COP0::CAUSE::Exception::busErrorData);
+    }
 
 } // namespace mips

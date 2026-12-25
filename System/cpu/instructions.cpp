@@ -173,6 +173,14 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
 }};
     // clang-format on
 
+    static Opcode readFaultingInstruction(CPU *cpu)
+    {
+        cpu->handlingException = true;
+        const Opcode i(cpu->sys->readMemory32(cpu->exceptionPC));
+        cpu->handlingException = false;
+        return i;
+    }
+
     void exception(CPU *cpu, COP0::CAUSE::Exception cause)
     {
         using Exception = COP0::CAUSE::Exception;
@@ -183,7 +191,7 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         // HACK: Delay interrupts if current opcode is GTE command
         if (cause == Exception::interrupt)
         {
-            Opcode i(cpu->sys->readMemory32(cpu->exceptionPC));
+            Opcode i = readFaultingInstruction(cpu);
             if (i.op == 18)
             { // COP2 opcode
                 return;
@@ -197,7 +205,7 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
 
         if (cause != Exception::busErrorInstruction)
         {
-            Opcode i(cpu->sys->readMemory32(cpu->exceptionPC));
+            Opcode i = readFaultingInstruction(cpu);
             cpu->cop0.cause.coprocessorNumber = i.op & 3;
         }
 
@@ -251,29 +259,46 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         instruction.instruction(cpu, i);
     }
 
+    // PGXP value of a constant - not tracked
+    static inline pgxp::Value preciseConstant(uint32_t word) { return pgxp::PGXP::validate({}, word); }
+
+    static inline void setShiftLeft(CPU *cpu, Opcode i, uint32_t n)
+    {
+        const uint32_t result = cpu->reg[i.rt] << n;
+        cpu->setReg(i.rd, result, [=]
+                    { return cpu->pgxp.shiftLeft(result, cpu->precise(i.rt), n); });
+    }
+
+    static inline void setShiftRight(CPU *cpu, Opcode i, uint32_t n, bool arith)
+    {
+        const uint32_t result = arith ? (uint32_t)((int32_t)cpu->reg[i.rt] >> n) : cpu->reg[i.rt] >> n;
+        cpu->setReg(i.rd, result, [=]
+                    { return cpu->pgxp.shiftRight(result, cpu->precise(i.rt), n, arith); });
+    }
+
     // Shift Word Left Logical
     // SLL rd, rt, a
-    void op_sll(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rt] << i.sh); }
+    void op_sll(CPU *cpu, Opcode i) { setShiftLeft(cpu, i, i.sh); }
 
     // Shift Word Right Logical
     // SRL rd, rt, a
-    void op_srl(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rt] >> i.sh); }
+    void op_srl(CPU *cpu, Opcode i) { setShiftRight(cpu, i, i.sh, false); }
 
     // Shift Word Right Arithmetic
     // SRA rd, rt, a
-    void op_sra(CPU *cpu, Opcode i) { cpu->setReg(i.rd, ((int32_t)cpu->reg[i.rt]) >> i.sh); }
+    void op_sra(CPU *cpu, Opcode i) { setShiftRight(cpu, i, i.sh, true); }
 
     // Shift Word Left Logical Variable
     // SLLV rd, rt, rs
-    void op_sllv(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rt] << (cpu->reg[i.rs] & 0x1f)); }
+    void op_sllv(CPU *cpu, Opcode i) { setShiftLeft(cpu, i, cpu->reg[i.rs] & 0x1f); }
 
     // Shift Word Right Logical Variable
     // SRLV rd, rt, a
-    void op_srlv(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rt] >> (cpu->reg[i.rs] & 0x1f)); }
+    void op_srlv(CPU *cpu, Opcode i) { setShiftRight(cpu, i, cpu->reg[i.rs] & 0x1f, false); }
 
     // Shift Word Right Arithmetic Variable
     // SRAV rd, rt, rs
-    void op_srav(CPU *cpu, Opcode i) { cpu->setReg(i.rd, ((int32_t)cpu->reg[i.rt]) >> (cpu->reg[i.rs] & 0x1f)); }
+    void op_srav(CPU *cpu, Opcode i) { setShiftRight(cpu, i, cpu->reg[i.rs] & 0x1f, true); }
 
     // Jump Register
     // JR rs
@@ -326,21 +351,50 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         exception(cpu, COP0::CAUSE::Exception::breakpoint);
     }
 
+    // Update PGXP values of HI and LO
+    static NOINLINE void multiplyPrecise(CPU *cpu, Opcode i, uint64_t result, bool isSigned)
+    {
+        cpu->pgxp.multiply(result, cpu->precise(i.rs), cpu->precise(i.rt), isSigned);
+    }
+
+    static NOINLINE void dividePrecise(CPU *cpu, Opcode i, bool isSigned)
+    {
+        cpu->pgxp.divide(cpu->lo, cpu->hi, cpu->precise(i.rs), cpu->precise(i.rt), isSigned);
+    }
+
     // Move From Hi
     // MFHI rd
-    void op_mfhi(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->hi); }
+    void op_mfhi(CPU *cpu, Opcode i)
+    {
+        cpu->setReg(i.rd, cpu->hi, [=]
+                    { return pgxp::PGXP::validate(cpu->pgxp.hi, cpu->hi); });
+    }
 
     // Move To Hi
     // MTHI rd
-    void op_mthi(CPU *cpu, Opcode i) { cpu->hi = cpu->reg[i.rs]; }
+    void op_mthi(CPU *cpu, Opcode i)
+    {
+        cpu->hi = cpu->reg[i.rs];
+        if (unlikely(cpu->pgxp.isActive()))
+            cpu->pgxp.hi = cpu->precise(i.rs);
+    }
 
     // Move From Lo
     // MFLO rd
-    void op_mflo(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->lo); }
+    void op_mflo(CPU *cpu, Opcode i)
+    {
+        cpu->setReg(i.rd, cpu->lo, [=]
+                    { return pgxp::PGXP::validate(cpu->pgxp.lo, cpu->lo); });
+    }
 
     // Move To Lo
     // MTLO rd
-    void op_mtlo(CPU *cpu, Opcode i) { cpu->lo = cpu->reg[i.rs]; }
+    void op_mtlo(CPU *cpu, Opcode i)
+    {
+        cpu->lo = cpu->reg[i.rs];
+        if (unlikely(cpu->pgxp.isActive()))
+            cpu->pgxp.lo = cpu->precise(i.rs);
+    }
 
     // Multiply
     // mult rs, rt
@@ -349,6 +403,8 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         uint64_t temp = (int64_t)(int32_t)cpu->reg[i.rs] * (int64_t)(int32_t)cpu->reg[i.rt];
         cpu->lo = temp & 0xffffffff;
         cpu->hi = temp >> 32;
+        if (unlikely(cpu->pgxp.isActive()))
+            multiplyPrecise(cpu, i, temp, true);
     }
 
     // Multiply Unsigned
@@ -358,6 +414,8 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         uint64_t temp = (uint64_t)cpu->reg[i.rs] * (uint64_t)cpu->reg[i.rt];
         cpu->lo = temp & 0xffffffff;
         cpu->hi = temp >> 32;
+        if (unlikely(cpu->pgxp.isActive()))
+            multiplyPrecise(cpu, i, temp, false);
     }
     // Divide
     // div rs, rt
@@ -380,6 +438,8 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             cpu->lo = rs / rt;
             cpu->hi = rs % rt;
         }
+        if (unlikely(cpu->pgxp.isActive()))
+            dividePrecise(cpu, i, true);
     }
 
     // Divide Unsigned Word
@@ -399,6 +459,8 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             cpu->lo = rs / rt;
             cpu->hi = rs % rt;
         }
+        if (unlikely(cpu->pgxp.isActive()))
+            dividePrecise(cpu, i, false);
     }
 
     // add rd, rs, rt
@@ -413,12 +475,18 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             exception(cpu, COP0::CAUSE::Exception::arithmeticOverflow);
             return;
         }
-        cpu->setReg(i.rd, result);
+        cpu->setReg(i.rd, result, [=]
+                    { return cpu->pgxp.add(result, cpu->precise(i.rs), cpu->precise(i.rt)); });
     }
 
     // Add unsigned
     // addu rd, rs, rt
-    void op_addu(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rs] + cpu->reg[i.rt]); }
+    void op_addu(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] + cpu->reg[i.rt];
+        cpu->setReg(i.rd, result, [=]
+                    { return cpu->pgxp.add(result, cpu->precise(i.rs), cpu->precise(i.rt)); });
+    }
 
     // Subtract
     // sub rd, rs, rt
@@ -433,24 +501,45 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             exception(cpu, COP0::CAUSE::Exception::arithmeticOverflow);
             return;
         }
-        cpu->setReg(i.rd, result);
+        cpu->setReg(i.rd, result, [=]
+                    { return cpu->pgxp.sub(result, cpu->precise(i.rs), cpu->precise(i.rt)); });
     }
 
     // Subtract unsigned
     // subu rd, rs, rt
-    void op_subu(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rs] - cpu->reg[i.rt]); }
+    void op_subu(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] - cpu->reg[i.rt];
+        cpu->setReg(i.rd, result, [=]
+                    { return cpu->pgxp.sub(result, cpu->precise(i.rs), cpu->precise(i.rt)); });
+    }
 
     // And
     // and rd, rs, rt
-    void op_and(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rs] & cpu->reg[i.rt]); }
+    void op_and(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] & cpu->reg[i.rt];
+        cpu->setReg(i.rd, result, [=]
+                    { return pgxp::PGXP::bitAnd(result, cpu->precise(i.rs), cpu->precise(i.rt)); });
+    }
 
     // Or
     // OR rd, rs, rt
-    void op_or(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rs] | cpu->reg[i.rt]); }
+    void op_or(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] | cpu->reg[i.rt];
+        cpu->setReg(i.rd, result, [=]
+                    { return pgxp::PGXP::bitOr(result, cpu->precise(i.rs), cpu->precise(i.rt)); });
+    }
 
     // Xor
     // XOR rd, rs, rt
-    void op_xor(CPU *cpu, Opcode i) { cpu->setReg(i.rd, cpu->reg[i.rs] ^ cpu->reg[i.rt]); }
+    void op_xor(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] ^ cpu->reg[i.rt];
+        cpu->setReg(i.rd, result, [=]
+                    { return pgxp::PGXP::bitOr(result, cpu->precise(i.rs), cpu->precise(i.rt)); });
+    }
 
     // Nor
     // NOR rd, rs, rt
@@ -587,12 +676,18 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             exception(cpu, COP0::CAUSE::Exception::arithmeticOverflow);
             return;
         }
-        cpu->setReg(i.rt, result);
+        cpu->setReg(i.rt, result, [=]
+                    { return cpu->pgxp.add(result, cpu->precise(i.rs), preciseConstant(b)); });
     }
 
     // Add Immediate Unsigned Word
     // ADDIU rt, rs, imm
-    void op_addiu(CPU *cpu, Opcode i) { cpu->setReg(i.rt, cpu->reg[i.rs] + i.offset); }
+    void op_addiu(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] + i.offset;
+        cpu->setReg(i.rt, result, [=]
+                    { return cpu->pgxp.add(result, cpu->precise(i.rs), preciseConstant((int32_t)i.offset)); });
+    }
 
     // Set On Less Than Immediate
     // SLTI rd, rs, rt
@@ -616,15 +711,30 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
 
     // And Immediate
     // ANDI rt, rs, imm
-    void op_andi(CPU *cpu, Opcode i) { cpu->setReg(i.rt, cpu->reg[i.rs] & i.imm); }
+    void op_andi(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] & i.imm;
+        cpu->setReg(i.rt, result, [=]
+                    { return pgxp::PGXP::bitAnd(result, cpu->precise(i.rs), preciseConstant(i.imm)); });
+    }
 
     // Or Immediete
     // ORI rt, rs, imm
-    void op_ori(CPU *cpu, Opcode i) { cpu->setReg(i.rt, cpu->reg[i.rs] | i.imm); }
+    void op_ori(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] | i.imm;
+        cpu->setReg(i.rt, result, [=]
+                    { return pgxp::PGXP::bitOr(result, cpu->precise(i.rs), preciseConstant(i.imm)); });
+    }
 
     // Xor Immediate
     // XORI rt, rs, imm
-    void op_xori(CPU *cpu, Opcode i) { cpu->setReg(i.rt, cpu->reg[i.rs] ^ i.imm); }
+    void op_xori(CPU *cpu, Opcode i)
+    {
+        const uint32_t result = cpu->reg[i.rs] ^ i.imm;
+        cpu->setReg(i.rt, result, [=]
+                    { return pgxp::PGXP::bitOr(result, cpu->precise(i.rs), preciseConstant(i.imm)); });
+    }
 
     // Load Upper Immediate
     // LUI rt, imm
@@ -682,7 +792,9 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         {
             // Move data from co-processor two
             // MFC2 rt, cop2.<nn>
-            cpu->loadDelaySlot(i.rt, cpu->gte.read(i.rd));
+            const uint32_t data = cpu->gte.read(i.rd);
+            cpu->loadDelaySlot(i.rt, data, [=]
+                               { return cpu->pgxp.readGte(i.rd, data); });
         }
         else if (i.rs == 0x02)
         {
@@ -695,6 +807,8 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             // Move data to co-processor two
             // MTC2 rt, cop2.<nn>
             cpu->gte.write(i.rd, cpu->reg[i.rt]);
+            if (unlikely(cpu->pgxp.isActive()))
+                cpu->pgxp.writeGte(i.rd, cpu->reg[i.rt], cpu->precise(i.rt));
         }
         else if (i.rs == 0x06)
         {
@@ -706,6 +820,52 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         {
             invalid(cpu, i);
         }
+    }
+
+    static inline void loadWord(CPU *cpu, uint32_t r, uint32_t addr, uint32_t data)
+    {
+        cpu->loadDelaySlot(r, data, [=]
+                           { return cpu->pgxp.load(addr, data); });
+    }
+
+    static inline void loadHalfword(CPU *cpu, uint32_t r, uint32_t addr, uint32_t data)
+    {
+        cpu->loadDelaySlot(r, data, [=]
+                           { return cpu->pgxp.isMemoryTracked(addr) ? cpu->pgxp.loadHalf(addr, cpu->sys->readMemory32(addr & 0xfffffffc))
+                                                                    : pgxp::Value(); });
+    }
+
+    // Functions below are used only if PGXP is active
+    static NOINLINE void storeWord(CPU *cpu, uint32_t addr, uint32_t data, const pgxp::Value &value)
+    {
+        // PGXP goes first, as this might be a write to the GPU
+        if (likely(!cpu->cop0.status.isolateCache))
+            cpu->pgxp.store(addr, data, value);
+        cpu->sys->writeMemory32(addr, data);
+    }
+
+    static NOINLINE void storeRegister(CPU *cpu, uint32_t addr, uint32_t r) { storeWord(cpu, addr, cpu->reg[r], cpu->precise(r)); }
+
+    static NOINLINE void storeGteRegister(CPU *cpu, uint32_t addr, uint32_t n, uint32_t data)
+    {
+        storeWord(cpu, addr, data, cpu->pgxp.readGte(n, data));
+    }
+
+    static NOINLINE void loadGteRegister(CPU *cpu, uint32_t addr, uint32_t n, uint32_t data)
+    {
+        cpu->pgxp.writeGte(n, data, cpu->pgxp.load(addr, data));
+    }
+
+    static NOINLINE void storeHalfword(CPU *cpu, uint32_t addr, uint32_t r)
+    {
+        if (cpu->cop0.status.isolateCache || !cpu->pgxp.isMemoryTracked(addr))
+        {
+            cpu->sys->writeMemory16(addr, cpu->reg[r]);
+            return;
+        }
+        const uint32_t oldWord = cpu->sys->readMemory32(addr & 0xfffffffc);
+        cpu->sys->writeMemory16(addr, cpu->reg[r]);
+        cpu->pgxp.storeHalf(addr, oldWord, cpu->sys->readMemory32(addr & 0xfffffffc), cpu->precise(r));
     }
 
     // Load Byte
@@ -727,7 +887,7 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             exception(cpu, COP0::CAUSE::Exception::addressErrorLoad);
             return;
         }
-        cpu->loadDelaySlot(i.rt, (int32_t)(int16_t)cpu->sys->readMemory16(addr));
+        loadHalfword(cpu, i.rt, addr, (int32_t)(int16_t)cpu->sys->readMemory16(addr));
     }
 
     // Load Word Left
@@ -760,8 +920,9 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             result = (reg & 0x000000ff) | (mem << 8);
             break;
         case 3:
-            result = (reg & 0x00000000) | (mem);
-            break;
+            // Whole word is loaded, no need to merge anything
+            loadWord(cpu, i.rt, addr & 0xfffffffc, mem);
+            return;
         }
         cpu->loadDelaySlot(i.rt, result);
     }
@@ -777,7 +938,7 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             exception(cpu, COP0::CAUSE::Exception::addressErrorLoad);
             return;
         }
-        cpu->loadDelaySlot(i.rt, cpu->sys->readMemory32(addr));
+        loadWord(cpu, i.rt, addr, cpu->sys->readMemory32(addr));
     }
 
     // Load Byte Unsigned
@@ -799,7 +960,7 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             exception(cpu, COP0::CAUSE::Exception::addressErrorLoad);
             return;
         }
-        cpu->loadDelaySlot(i.rt, cpu->sys->readMemory16(addr));
+        loadHalfword(cpu, i.rt, addr, cpu->sys->readMemory16(addr));
     }
 
     // Load Word Right
@@ -824,8 +985,9 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         switch (addr % 4)
         {
         case 0:
-            result = (reg & 0x00000000) | (mem);
-            break;
+            // Whole word is loaded, no need to merge anything
+            loadWord(cpu, i.rt, addr, mem);
+            return;
         case 1:
             result = (reg & 0xff000000) | (mem >> 8);
             break;
@@ -858,6 +1020,11 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             exception(cpu, COP0::CAUSE::Exception::addressErrorStore);
             return;
         }
+        if (unlikely(cpu->pgxp.isActive()))
+        {
+            storeHalfword(cpu, addr, i.rt);
+            return;
+        }
         cpu->sys->writeMemory16(addr, cpu->reg[i.rt]);
     }
 
@@ -883,6 +1050,11 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
             break;
         case 3:
             result = (mem & 0x00000000) | (reg);
+            if (unlikely(cpu->pgxp.isActive()))
+            {
+                storeRegister(cpu, addr & 0xfffffffc, i.rt);
+                return;
+            }
             break;
         }
         cpu->sys->writeMemory32(addr & 0xfffffffc, result);
@@ -897,6 +1069,11 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         {
             cpu->cop0.bada = addr;
             exception(cpu, COP0::CAUSE::Exception::addressErrorStore);
+            return;
+        }
+        if (unlikely(cpu->pgxp.isActive()))
+        {
+            storeRegister(cpu, addr, i.rt);
             return;
         }
         cpu->sys->writeMemory32(addr, cpu->reg[i.rt]);
@@ -915,6 +1092,11 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         {
         case 0:
             result = (reg) | (mem & 0x00000000);
+            if (unlikely(cpu->pgxp.isActive()))
+            {
+                storeRegister(cpu, addr, i.rt);
+                return;
+            }
             break;
         case 1:
             result = (reg << 8) | (mem & 0x000000ff);
@@ -938,6 +1120,8 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         assert(i.rt < 64);
         auto data = cpu->sys->readMemory32(addr);
         cpu->gte.write(i.rt, data);
+        if (unlikely(cpu->pgxp.isActive()))
+            loadGteRegister(cpu, addr, i.rt, data);
     }
 
     // Store from coprocessor 2
@@ -947,6 +1131,11 @@ std::array<PrimaryInstruction, 64> SpecialTable = {{
         uint32_t addr = cpu->reg[i.rs] + i.offset;
         assert(i.rt < 64);
         auto gteRead = cpu->gte.read(i.rt);
+        if (unlikely(cpu->pgxp.isActive()))
+        {
+            storeGteRegister(cpu, addr, i.rt, gteRead);
+            return;
+        }
         cpu->sys->writeMemory32(addr, gteRead);
     }
 }; // namespace instructions

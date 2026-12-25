@@ -25,7 +25,7 @@ void insert_disc(std::string);
 bool is_paused(bool = false, bool = false);
 bool is_running(bool = false, bool = false);
 
-void start(void);
+void start(void*);
 void stop(void);
 
 int16_t framebuffer_start_x(void), framebuffer_start_y(void);
@@ -66,10 +66,23 @@ enum class SETTING {
     LOG_MEMORY_CARD = 16,
     LOG_MEMORY_CONTROL = 17,
     LOG_SPU = 18,
-    LOG_SYSTEM = 19
+    LOG_SYSTEM = 19,
+    
+    PGXP_ENABLED = 20,
+    PGXP_TEXTURE_CORRECTION = 21,
+    PGXP_COLOR_CORRECTION = 22,
+    PGXP_CULLING_CORRECTION = 23,
+    PGXP_PRESERVE_PROJECTiON = 24,
+    PGXP_CPU_MODE = 25,
+    PGXP_VERTEX_CACHE = 26,
+    
+    RESOLUTION = 27,
+    
+    CACHED_INTERPRETER = 28
 };
 
-void set_setting(SETTING, bool);
+void set_bool_setting(SETTING, bool);
+void set_int_setting(SETTING, int);
 }
 
 #ifdef __cplusplus
